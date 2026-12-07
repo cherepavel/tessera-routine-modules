@@ -30,6 +30,7 @@
   <modules>
     <module>sharedresources-project-common</module>
     <module>service-prometheus-export</module>
+    <module>service-status-history</module>
     <module>workflowroutine-data-enrichment</module>
     <module>workflowroutine-graph-lifting-data</module>
     <module>workflowroutine-processing-status</module>

@@ -1,0 +1,36 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>io.github.byzatic</groupId>
+        <artifactId>Industrial-Pipeline-TesseraModules</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>service-status-history</artifactId>
+    <name>service-status-history</name>
+
+    <properties>
+        <fully.qualified.main.class>${project.groupId}.tessera.industrial_pipeline.services.service_status_history.StatusHistoryService</fully.qualified.main.class>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.github.byzatic</groupId>
+            <artifactId>lib-tessera-dfe-project-io</artifactId>
+            <version>${version.tessera_project_io}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.github.byzatic</groupId>
+            <artifactId>sharedresources-project-common</artifactId>
+            <version>${project.version}</version>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.google.code.gson</groupId>
+            <artifactId>gson</artifactId>
+            <version>2.13.2</version>
+        </dependency>
+    </dependencies>
+</project>

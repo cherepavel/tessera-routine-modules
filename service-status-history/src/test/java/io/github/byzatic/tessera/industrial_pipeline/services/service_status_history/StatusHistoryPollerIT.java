@@ -42,6 +42,7 @@ public class StatusHistoryPollerIT {
               {
                 "path": ["Насосный агрегат №1", "Насос", "Давление"],
                 "dataId": "discharge_pressure_bar",
+                "metricName": "discharge_pressure",
                 "severity": "ALARM",
                 "value": "7.9936997954134652",
                 "condition": {"operator": ">", "threshold": "7.5"}
@@ -49,12 +50,18 @@ public class StatusHistoryPollerIT {
               {
                 "path": ["Насосный агрегат №1", "Электропривод", "Напряжение"],
                 "dataId": "supply_voltage_volts",
+                "metricName": "voltage",
                 "severity": "WARNING",
                 "value": "215",
                 "condition": {"operator": "<", "threshold": "218"}
               }
             ]
             """;
+    private static final String LEGACY_REASON =
+            "Насосный агрегат №1.Насос.Давление => discharge_pressure [DataId=discharge_pressure_bar]="
+                    + "7.9936997954134652 matches ALARM condition > 7.5"
+                    + " *|* Насосный агрегат №1.Электропривод.Напряжение => voltage [DataId=supply_voltage_volts]="
+                    + "215 matches WARNING condition < 218";
 
     private final TestStorage storage = new TestStorage();
     private final Queue<Integer> responseCodes = new ConcurrentLinkedQueue<>();
@@ -126,6 +133,42 @@ public class StatusHistoryPollerIT {
     }
 
     @Test
+    public void convertsAggregatedTextReasonsToJson() throws InterruptedException {
+        var poller = poller("""
+                {"station":"pump-01"}
+                """);
+        storage.put("station", FIRST, "2", LEGACY_REASON);
+        poller.poll();
+        String alternate = LEGACY_REASON.replace(" *|* ", " | ")
+                .replace("№1.", "№1 -> ")
+                .replace("Насос.Давление", "Насос -> Давление")
+                .replace("Электропривод.Напряжение", "Электропривод -> Напряжение");
+        storage.put("station", FIRST.plusSeconds(1), "2", alternate);
+        poller.poll();
+
+        var sent = List.copyOf(requests);
+        assertEquals(2, sent.size());
+        for (Request request : sent) {
+            assertEquals(JsonParser.parseString(REASON), request.json().getAsJsonArray("reason"));
+        }
+    }
+
+    @Test
+    public void preservesFreeFormTextAndSkipsMissingReasonMarkers() throws InterruptedException {
+        var poller = poller("""
+                {"station":"pump-01"}
+                """);
+        storage.put("station", FIRST, "1",
+                "root.a => Внимание *|* root.b => Null *|* root.c => [Can't find reason]");
+        poller.poll();
+
+        assertEquals(1, requests.size());
+        assertEquals(JsonParser.parseString("""
+                [{"path":["root","a"],"message":"Внимание"}]
+                """), requests.element().json().getAsJsonArray("reason"));
+    }
+
+    @Test
     public void sendsStatusesWithInvalidReasonLabels() throws InterruptedException {
         var poller = poller("""
                 {"station":"pump-01"}
@@ -150,7 +193,7 @@ public class StatusHistoryPollerIT {
         var poller = poller("""
                 {"station":"pump-01","other":"pump-02"}
                 """);
-        storage.put("station", FIRST, "2", REASON);
+        storage.put("station", FIRST, "2", LEGACY_REASON);
         storage.put("other", FIRST, "1", null);
         responseCodes.add(0); // Withhold response headers until the first request times out.
         poller.poll();

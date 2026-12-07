@@ -1,11 +1,7 @@
 package io.github.byzatic.tessera.industrial_pipeline.services.service_status_history;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
 import com.google.gson.JsonSyntaxException;
-import com.google.gson.Strictness;
 import io.github.byzatic.tessera.industrial_pipeline.sharedresources.project_common.application.exception.RoutineExecutionException;
 import io.github.byzatic.tessera.industrial_pipeline.sharedresources.project_common.application.model.StorageLocation;
 import io.github.byzatic.tessera.industrial_pipeline.sharedresources.project_common.application.repository.MetricStorage;
@@ -27,7 +23,6 @@ import java.util.Set;
 /** Polls and delivers observations on the DFE service thread. */
 final class StatusHistoryPoller {
     private static final Logger LOGGER = LoggerFactory.getLogger(StatusHistoryPoller.class);
-    private static final Gson REASON_JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
 
     private final StatusHistorySettings settings;
     private final MetricStorage storage;
@@ -82,13 +77,9 @@ final class StatusHistoryPoller {
 
         String label = MetricLabels.find(metric.labels(), "reason")
                 .map(MetricLabel::value)
-                .filter(value -> !value.isBlank())
-                .orElse("[]");
+                .orElse("");
         try {
-            JsonArray reasons = REASON_JSON.fromJson(label, JsonArray.class);
-            if (reasons == null || !reasons.asList().stream().allMatch(JsonElement::isJsonObject)) {
-                throw new JsonSyntaxException("Expected a JSON array of objects");
-            }
+            JsonArray reasons = StatusReasonParser.parse(label);
             if (reasons.isEmpty()) {
                 LOGGER.warn("No status reasons for storageId={} dataId={} status={}",
                         settings.storageId(), dataId, status);

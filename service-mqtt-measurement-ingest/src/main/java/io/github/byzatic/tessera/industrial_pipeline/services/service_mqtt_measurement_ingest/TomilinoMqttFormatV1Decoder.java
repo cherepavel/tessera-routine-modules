@@ -15,7 +15,10 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
-/** Decodes legacy Tomilino measurements grouped by device, with no source timestamp. */
+/**
+ * Decodes the Tomilino topic model. Top-level JSON keys identify groups, and
+ * their numeric fields are measurements. Group and field names come from the payload.
+ */
 final class TomilinoMqttFormatV1Decoder implements MeasurementDecoder {
     static final String ID = "tomilino-mqtt-format@1";
 
@@ -47,6 +50,7 @@ final class TomilinoMqttFormatV1Decoder implements MeasurementDecoder {
 
     private static void readGroup(JsonReader reader, String group, List<Measurement> measurements)
             throws IOException {
+        String groupId = group.replace("%", "%25").replace(".", "%2E");
         Set<String> fields = new HashSet<>();
         reader.beginObject();
         while (reader.hasNext()) {
@@ -54,7 +58,7 @@ final class TomilinoMqttFormatV1Decoder implements MeasurementDecoder {
             if (reader.peek() == JsonToken.NUMBER) {
                 String value = reader.nextString();
                 try {
-                    measurements.add(new Measurement(group + "." + field, new BigDecimal(value), Optional.empty()));
+                    measurements.add(new Measurement(groupId + "." + field, new BigDecimal(value), Optional.empty()));
                 } catch (NumberFormatException ignored) {
                     // A numeric token outside the decimal representation range leaves that field unchanged.
                 }

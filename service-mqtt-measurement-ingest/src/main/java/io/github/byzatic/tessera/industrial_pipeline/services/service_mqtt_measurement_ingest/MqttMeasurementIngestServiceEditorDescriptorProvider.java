@@ -32,9 +32,9 @@ public final class MqttMeasurementIngestServiceEditorDescriptorProvider implemen
                         parameter("storageId", "Output storage", "Global Storage receiving measurements.", "")
                                 .storageRole(ServiceStorageRole.OUTPUT)
                                 .build(),
-                        parameter("dataIdsByParameter", "Measurement mapping",
-                                "JSON object mapping source parameter IDs to Global Storage dataIds.",
-                                "{\"smh4.level1\":\"smh4_level1\"}").build()
+                        parameter("parameters", "Selected measurements",
+                                "JSON array of source IDs, e.g. [\"smh4.level1\"]. Leave empty or use [] to collect all.",
+                                "").build()
                 ))
                 .build();
     }

@@ -35,7 +35,7 @@ final class MeasurementIngest {
             return;
         }
         for (MeasurementDecoder.Measurement measurement : measurements) {
-            String dataId = settings.dataIdsByParameter().get(measurement.parameterId());
+            String dataId = settings.selection().dataId(measurement.parameterId());
             if (dataId != null) {
                 save(dataId, measurement, receivedAt);
             }

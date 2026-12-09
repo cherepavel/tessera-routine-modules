@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.Assert.assertEquals;
 
@@ -22,9 +23,45 @@ public class MeasurementIngestTest {
     private static final StorageLocation PRESSURE = StorageLocation.global("MEASUREMENTS", "smh4_pressure");
 
     private final Map<StorageLocation, MetricSample> measurements = new HashMap<>();
-    private final MqttIngestSettings settings = new MqttIngestSettings(
-            "tcp://localhost:1883", "DATA_PREPARED_TOPIC", null, null, TomilinoMqttFormatV1Decoder.ID,
-            "MEASUREMENTS", Map.of("smh4.level1", "smh4_level1", "smh4.pressure", "smh4_pressure"));
+    private final MqttIngestSettings settings = settings(MeasurementSelection.parse(
+            "[\"smh4.level1\",\"smh4.pressure\"]"));
+
+    @Test
+    public void collectsNewNumericFieldsWithoutAnySelectionConfigured() {
+        var ingest = new MeasurementIngest(settings(MeasurementSelection.parse(null)),
+                new TomilinoMqttFormatV1Decoder(), storage());
+        ingest.accept(bytes("{\"smh4\":{\"level1\":4.78125}}"), FIRST);
+        ingest.accept(bytes("{\"smh4\":{\"level1\":4.9,\"pressure\":5.2}}"), SECOND);
+
+        assertEquals(Map.of(
+                LEVEL, new MetricSample("smh4_level1", "4.9", SECOND, List.of()),
+                PRESSURE, new MetricSample("smh4_pressure", "5.2", SECOND, List.of())
+        ), measurements);
+    }
+
+    @Test
+    public void collectsOnlyExplicitlySelectedParameters() {
+        var selection = MeasurementSelection.parse("[\"smh4.level1\"]");
+        var ingest = new MeasurementIngest(settings(selection), new TomilinoMqttFormatV1Decoder(), storage());
+        ingest.accept(bytes("{\"smh4\":{\"level1\":4.9,\"pressure\":5.2}}"), FIRST);
+
+        assertEquals(Map.of(LEVEL, new MetricSample("smh4_level1", "4.9", FIRST, List.of())), measurements);
+    }
+
+    @Test
+    public void explicitEmptySelectionCollectsAllWithoutCollisions() {
+        var selection = MeasurementSelection.parse("[]");
+        var ingest = new MeasurementIngest(settings(selection), new TomilinoMqttFormatV1Decoder(), storage());
+        ingest.accept(bytes("""
+                {"smh4":{"level1":4.9,"a_b":5,"a.b":6},"smh4_a":{"b":7},"smh4.a":{"b":8}}
+                """), FIRST);
+
+        assertEquals(5, measurements.size());
+        assertEquals("4.9", measurements.get(LEVEL).value());
+        assertEquals("5", measurements.get(StorageLocation.global("MEASUREMENTS", "smh4_a_b")).value());
+        assertEquals(Set.of("4.9", "5", "6", "7", "8"),
+                Set.copyOf(measurements.values().stream().map(MetricSample::value).toList()));
+    }
 
     @Test
     public void preservesPreviousValuesAndTimesWhenOnlySomeFieldsAreValid() {
@@ -82,5 +119,10 @@ public class MeasurementIngestTest {
 
     private static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static MqttIngestSettings settings(MeasurementSelection selection) {
+        return new MqttIngestSettings("tcp://localhost:1883", "DATA_PREPARED_TOPIC", null, null,
+                TomilinoMqttFormatV1Decoder.ID, "MEASUREMENTS", selection);
     }
 }

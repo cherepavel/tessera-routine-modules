@@ -68,13 +68,16 @@ public class MqttMeasurementIngestServiceIT {
                     new String(entry.readAllBytes(), StandardCharsets.UTF_8).strip());
             assertNotNull(jar.getJarEntry("org/eclipse/paho/client/mqttv3/MqttAsyncClient.class"));
             assertNotNull(jar.getJarEntry("META-INF/services/org.eclipse.paho.client.mqttv3.spi.NetworkModuleFactory"));
-            var descriptor = loader.findMetadata("MqttMeasurementIngestService").orElseThrow().getDescriptor();
+            var metadata = loader.findMetadata("MqttMeasurementIngestService").orElseThrow();
+            assertEquals("1.0.0", metadata.getVersion());
+            var descriptor = metadata.getDescriptor();
             var parameters = descriptor.getParameters();
             assertEquals(List.of("brokerUri", "topic", "username", "passwordEnv", "decoder", "storageId",
-                            "dataIdsByParameter"),
+                            "parameters"),
                     parameters.stream().map(parameter -> parameter.getParameterId()).toList());
             assertEquals(List.of("tomilino-mqtt-format@1"), parameters.get(4).getSelectOptions());
             assertEquals(ServiceStorageRole.OUTPUT, parameters.get(5).getStorageRole());
+            assertEquals("", parameters.get(6).getDefaultValue());
         }
     }
 
@@ -174,8 +177,7 @@ public class MqttMeasurementIngestServiceIT {
 
             @Override
             public List<ServiceConfigurationParameter> getServiceConfigurationParameters() {
-                return Map.of("brokerUri", brokerUri, "topic", TOPIC, "decoder", decoder, "storageId", STORAGE,
-                                "dataIdsByParameter", "{\"smh4.level1\":\"smh4_level1\",\"smh4.marker\":\"smh4_marker\"}")
+                return Map.of("brokerUri", brokerUri, "topic", TOPIC, "decoder", decoder, "storageId", STORAGE)
                         .entrySet().stream()
                         .map(entry -> ServiceConfigurationParameter.newBuilder()
                                 .parameterKey(entry.getKey()).parameterValue(entry.getValue()).build())

@@ -30,7 +30,8 @@ public final class StatusEvaluationFunctionHandler implements MetricFunctionHand
             case "EvaluateOperatingState" -> evaluateOperatingState(arguments, resultId, workspace);
             case "AggregateOperatingState" -> aggregateOperatingState(arguments, resultId, workspace);
             case "ReadMeasurement" -> readMeasurement(arguments, workspace);
-            case "EvaluateWorkingRange" -> evaluateWorkingRange(arguments, resultId, workspace);
+            case "EvaluateWorkingRange" -> evaluateWorkingRange(arguments, resultId, workspace, false);
+            case "EvaluateWorkingRangeSeverity" -> evaluateWorkingRange(arguments, resultId, workspace, true);
             default -> throw new RoutineExecutionException("Unknown status-evaluation function: " + functionName);
         };
     }
@@ -113,41 +114,66 @@ public final class StatusEvaluationFunctionHandler implements MetricFunctionHand
     }
 
     private static MetricSample evaluateWorkingRange(FunctionArguments arguments, String resultId,
-                                                     RoutineWorkspace workspace) {
+                                                     RoutineWorkspace workspace, boolean reportSeverity)
+            throws RoutineExecutionException {
         List<String> dataIds = arguments.all("DataId");
         if (dataIds.size() != 2 || dataIds.get(0).equals(dataIds.get(1))) {
             throw new IllegalArgumentException("Expected two distinct DataIds: measurement, then operating state");
         }
-        BigDecimal min = decimal(arguments.required("Min"), "Min");
+        Optional<BigDecimal> min = arguments.optional("Min").map(value -> decimal(value, "Min"));
         BigDecimal max = decimal(arguments.required("Max"), "Max");
+        if (min.isEmpty() && (!reportSeverity || arguments.optional("MinOperator").isPresent())) {
+            throw new IllegalArgumentException("Min is required when using a lower bound");
+        }
         boolean exclusiveMin = switch (arguments.optional("MinOperator").orElse(">=")) {
             case ">=" -> false;
             case ">" -> true;
             default -> throw new IllegalArgumentException("MinOperator must be >= or >");
         };
-        if (min.compareTo(max) > 0 || exclusiveMin && min.compareTo(max) == 0) {
+        int boundsOrder = min.map(value -> value.compareTo(max)).orElse(-1);
+        if (boundsOrder > 0 || exclusiveMin && boundsOrder == 0) {
             throw new IllegalArgumentException("Working range must include at least one value");
         }
 
+        BigDecimal margin = reportSeverity
+                ? warningMargin(arguments, min.map(max::subtract))
+                : BigDecimal.ZERO;
         Instant now = Instant.now();
         Instant oldest = now.minusSeconds(maxAgeSeconds(arguments.required("MaxAgeSeconds")));
         MetricSample measurement = workspace.metric(dataIds.get(0));
         MetricSample operating = workspace.metric(dataIds.get(1));
-        String state = workingRangeState(measurement, operating, oldest, min, max, exclusiveMin);
-        String code = switch (state) {
-            case "no_data" -> "-2";
-            case "skipped" -> "-1";
-            case "normal" -> "0";
-            default -> "1";
-        };
+        String state = workingRangeState(measurement, operating, oldest, min, max, exclusiveMin, margin);
+        String code = reportSeverity ? severityCode(state) : rangeCode(state);
         List<MetricLabel> labels = MetricLabels.remove(
                 MetricLabels.upsert(measurement.labels(), arguments.prometheusLabels()), Set.of("reason"));
         labels = MetricLabels.upsert(labels, List.of(new MetricLabel("check_state", state, "=")));
+        if (reportSeverity && !"0".equals(code)) {
+            String reason;
+            if ("no_data".equals(state)) {
+                boolean operatingUnavailable = operating.createdAt().isBefore(oldest) || !"1".equals(operating.value());
+                reason = operatingUnavailable
+                        ? "No fresh operating state [DataId=" + dataIds.get(1) + "] for " + dataIds.get(0)
+                        : "No fresh numeric measurement [DataId=" + dataIds.get(0) + "]";
+            } else {
+                String condition = switch (state) {
+                    case "below_min" -> (exclusiveMin ? "<= " : "< ") + min.orElseThrow().toPlainString();
+                    case "above_max" -> "> " + max.toPlainString();
+                    case "near_min" -> "<= " + min.orElseThrow().add(margin).stripTrailingZeros().toPlainString();
+                    case "near_max" -> ">= " + max.subtract(margin).stripTrailingZeros().toPlainString();
+                    default -> throw new IllegalStateException("Unexpected working range state: " + state);
+                };
+                String severity = "1".equals(code) ? "WARNING" : "ALARM";
+                reason = measurement.name() + " [DataId=" + dataIds.get(0) + "]=" + measurement.value().trim()
+                        + " matches " + severity + " condition " + condition;
+            }
+            labels = MetricLabels.upsert(labels, List.of(new MetricLabel("reason", workspace.graphPath() + " => " + reason, "=")));
+        }
         return new MetricSample(metricName(arguments, resultId), code, now, labels);
     }
 
     private static String workingRangeState(MetricSample measurement, MetricSample operating, Instant oldest,
-                                            BigDecimal min, BigDecimal max, boolean exclusiveMin) {
+                                            Optional<BigDecimal> min, BigDecimal max, boolean exclusiveMin,
+                                            BigDecimal margin) {
         if (operating.createdAt().isBefore(oldest)) return "no_data";
         if ("0".equals(operating.value())) return "skipped";
         if (!"1".equals(operating.value())) return "no_data";
@@ -155,9 +181,41 @@ public final class StatusEvaluationFunctionHandler implements MetricFunctionHand
         Optional<BigDecimal> current = freshValue(measurement, oldest);
         if (current.isEmpty()) return "no_data";
         var value = current.orElseThrow();
-        int lower = value.compareTo(min);
+        int lower = min.map(value::compareTo).orElse(1);
         if (lower < 0 || exclusiveMin && lower == 0) return "below_min";
-        return value.compareTo(max) > 0 ? "above_max" : "normal";
+        if (value.compareTo(max) > 0) return "above_max";
+        if (margin.signum() > 0) {
+            if (value.compareTo(min.orElseThrow().add(margin)) <= 0) return "near_min";
+            if (value.compareTo(max.subtract(margin)) >= 0) return "near_max";
+        }
+        return "normal";
+    }
+
+    private static BigDecimal warningMargin(FunctionArguments arguments, Optional<BigDecimal> width) {
+        BigDecimal percent = decimal(arguments.optional("WarningMarginPercent").orElse("0"), "WarningMarginPercent");
+        if (percent.signum() < 0 || percent.compareTo(BigDecimal.valueOf(50)) >= 0) {
+            throw new IllegalArgumentException("WarningMarginPercent must be in [0, 50)");
+        }
+        if (percent.signum() == 0) return BigDecimal.ZERO;
+        return width.orElseThrow(() -> new IllegalArgumentException("Min is required for WarningMarginPercent"))
+                .multiply(percent.movePointLeft(2));
+    }
+
+    private static String severityCode(String state) {
+        return switch (state) {
+            case "no_data", "below_min", "above_max" -> "2";
+            case "near_min", "near_max" -> "1";
+            default -> "0";
+        };
+    }
+
+    private static String rangeCode(String state) {
+        return switch (state) {
+            case "no_data" -> "-2";
+            case "skipped" -> "-1";
+            case "normal" -> "0";
+            default -> "1";
+        };
     }
 
     private static Optional<BigDecimal> freshValue(MetricSample metric, Instant oldest) {

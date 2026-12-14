@@ -32,12 +32,14 @@ public class StatusEvaluationRoutineJarIT {
              var jar = new JarFile(isolated.toFile())) {
             var metadata = loader.findMetadata("StatusEvaluationWorkflowRoutine").orElseThrow();
             var descriptor = metadata.getDescriptor();
-            assertEquals("1.0.0", metadata.getVersion());
+            assertEquals("1.2.0", metadata.getVersion());
             assertEquals(isolated.getFileName().toString(), metadata.getArtifactFileName());
             assertEquals(List.of(), descriptor.getRoutineWidgetIds());
             assertEquals(List.of(), descriptor.getEnvironment());
             assertEquals(List.of(), descriptor.getConfigurationFiles());
-            assertEquals(1, descriptor.getFunctions().size());
+            assertEquals(List.of("EvaluateStatus", "EvaluateOperatingState", "AggregateOperatingState",
+                            "ReadMeasurement", "EvaluateWorkingRange"),
+                    descriptor.getFunctions().stream().map(function -> function.getFunctionId()).toList());
             var function = descriptor.getFunctions().get(0);
             assertEquals("EvaluateStatus", function.getFunctionId());
             assertEquals(List.of(BduiWidgetIds.FUNC_ENV, BduiWidgetIds.FUNC_INPUT_DATA, BduiWidgetIds.FUNC_OUTPUT_DATA),
@@ -99,7 +101,7 @@ public class StatusEvaluationRoutineJarIT {
                         PROCESS FUNCTION EvaluateStatus("DataId=RAW", "WarningThreshold=70", "AlarmThreshold=90") RETURN STATUS;
                         PUT DATA STATUS TO STORAGE STATUS BY DATA ID status;
                         """;
-                run(evaluator, new RoutineTestApi(storage, node, evaluation), "1.0.0");
+                run(evaluator, new RoutineTestApi(storage, node, evaluation), "1.2.0");
                 var status = source.local("STATUS", "status");
                 check(status.getMetricValue().equals(Integer.toString(i)), "Wrong status at " + values.get(i));
                 check(status.getMetricLabels().stream().anyMatch(label -> label.getKey().equals("reason")) == (i > 0),

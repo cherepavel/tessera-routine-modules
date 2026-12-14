@@ -61,6 +61,39 @@ public class StatusEvaluationFunctionHandlerTest {
     }
 
     @Test
+    public void returnsOnlyRunningOrOffForAnOperatingSignal() throws Exception {
+        var args = arguments("DataId=RAW", "MetricName=pump_status");
+        var running = handler.execute("EvaluateOperatingState", args, "STATUS", workspace("0.00000000001"));
+        assertEquals("1", running.value());
+        assertEquals("pump_status", running.name());
+        assertEquals(Instant.EPOCH, running.createdAt());
+        assertTrue(MetricLabels.find(running.labels(), "reason").isEmpty());
+        for (String input : List.of("0", "-0.1")) {
+            var off = handler.execute("EvaluateOperatingState", args, "STATUS", workspace(input));
+            assertEquals("0", off.value());
+            assertTrue(MetricLabels.find(off.labels(), "reason").isEmpty());
+        }
+    }
+
+    @Test
+    public void aggregatesOperatingStatesWithoutAlarmReasons() throws Exception {
+        var workspace = workspace("0");
+        var latest = Instant.EPOCH.plusSeconds(5);
+        workspace.save("ON", new MetricSample("pump_2_status", "1", latest,
+                List.of(new MetricLabel("reason", "legacy", "="))));
+        workspace.save("INVALID", new MetricSample("pump_3_status", "2", latest, List.of()));
+        var mixed = handler.execute("AggregateOperatingState", arguments(
+                "DataId=RAW", "DataId=ON", "PromLabel_equipment=pumps"), "GROUP", workspace);
+        assertEquals("1", mixed.value());
+        assertEquals(latest, mixed.createdAt());
+        assertEquals(List.of(new MetricLabel("equipment", "pumps", "=")), mixed.labels());
+        assertEquals("0", handler.execute("AggregateOperatingState", arguments("DataId=RAW"),
+                "GROUP", workspace).value());
+        assertThrows(IllegalArgumentException.class, () -> handler.execute("AggregateOperatingState",
+                arguments("DataId=ON", "DataId=INVALID"), "GROUP", workspace));
+    }
+
+    @Test
     public void rejectsMissingMetricAndInvalidOrAmbiguousConfiguration() {
         List<List<String>> invalid = List.of(
                 List.of("DataId=RAW"),

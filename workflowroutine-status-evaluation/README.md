@@ -1,9 +1,36 @@
 # Status Evaluation
 
-`StatusEvaluationWorkflowRoutine` версии **1.0.0** вычисляет статус исходной числовой
+`StatusEvaluationWorkflowRoutine` версии **1.2.0** вычисляет статус исходной числовой
 метрики по настраиваемым условиям. Функция `EvaluateStatus` возвращает обычную метрику:
 `"0"` — OK, `"1"` — warning, `"2"` — alarm. Результат совместим с существующим
 `ProcessStatus` и экспортом метрик; менять движок и Storage API не требуется.
+
+## Штатное состояние оборудования
+
+`EvaluateOperatingState` читает один `DataId`. Положительное показание даёт
+`1` («Работает»), нулевое или отрицательное — `0` («Выкл»).
+При заданном `MaxAgeSeconds` устаревшее или нечисловое показание даёт `-1` («Нет данных»).
+`AggregateOperatingState` читает один или несколько таких состояний. Результат
+равен `1`, если работает хотя бы один источник, `0`, если все выключены, и `-1` в остальных случаях.
+Обе функции поддерживают `MetricName` и `PromLabel_*` и публикуют результат без метки `reason`.
+
+## Рабочие границы
+
+`ReadMeasurement` читает `SourceDataId` из глобального хранилища `SourceStorage`,
+сохраняет время измерения и добавляет `PromLabel_*`. Если чтение недоступно,
+публикует `NaN` с отметкой времени начала эпохи, чтобы последующие стадии могли отразить отсутствие данных.
+
+`EvaluateWorkingRange` принимает два аргумента `DataId` в порядке «измерение, состояние оборудования»,
+границы `Min` и `Max` и допустимый возраст обоих показаний `MaxAgeSeconds`.
+Верхняя граница включена. Для нижней границы по умолчанию действует `>=`, для строгой границы задайте `MinOperator=>`.
+Результат публикуется отдельной метрикой с меткой `check_state`.
+
+| Код | `check_state` | Результат |
+| --- | --- | --- |
+| `-2` | `no_data` | Нет актуального признака работы или измерения работающего оборудования |
+| `-1` | `skipped` | Оборудование выключено |
+| `0` | `normal` | Измерение в рабочих границах |
+| `1` | `below_min` или `above_max` | Измерение вышло за рабочие границы |
 
 ## Аргументы EvaluateStatus
 
@@ -26,7 +53,7 @@
 Сначала проверяется alarm, затем warning. Если оба условия выполнены, результат — alarm;
 если ни одно — OK. Пороги не обязаны возрастать: например, `<` позволяет описать слишком
 низкое давление. Пересечения условий допустимы и разрешаются приоритетом alarm.
-Логические выражения `AND/OR` в этой версии не поддерживаются.
+В условиях `EvaluateStatus` логические выражения `AND/OR` не поддерживаются.
 
 Пример: `WarningThreshold=70`, `AlarmThreshold=90`, операторы по умолчанию:
 
@@ -62,7 +89,7 @@ root.SourceA => temperature [DataId=RAW]=90 matches ALARM condition >= 90
    через `DataGeneratorWorkflowRoutine` **1.1.0**. Это исходные значения температуры
    из диапазона `[0, 120)`. Для воспроизводимости можно задать `Seed` в routine ENV.
 2. В stage 2 каждой дочерней ноды выполнить [evaluate.mcg3dsl](examples/evaluate.mcg3dsl)
-   через `StatusEvaluationWorkflowRoutine` **1.0.0**. Storage `MEASUREMENTS` должен
+   через `StatusEvaluationWorkflowRoutine` **1.1.0**. Storage `MEASUREMENTS` должен
    быть доступен обоим stage, итоговый `STATUS` — родительской ноде.
 3. После выполнения дочерних нод выполнить в родительской ноде
    [aggregate.mcg3dsl](examples/aggregate.mcg3dsl) через существующий
@@ -80,7 +107,7 @@ root.SourceA => temperature [DataId=RAW]=90 matches ALARM condition >= 90
 mvn -pl workflowroutine-status-evaluation -am verify
 ```
 
-Артефакт: `target/workflowroutine-status-evaluation-1.0.0-shaded.jar`.
+Артефакт: `target/workflowroutine-status-evaluation-1.1.0-shaded.jar`.
 При запуске необходим `sharedresources-project-common-1.0.0-shaded.jar` в shared-модулях.
 Генератор и агрегатор нужны для полной цепочки, но не являются runtime-зависимостями
 этой рутины.

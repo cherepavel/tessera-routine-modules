@@ -34,7 +34,7 @@ public class StatusEvaluationWorkflowRoutineTest {
             var routine = new StatusEvaluationWorkflowRoutineFactory().create(
                     new RoutineTestApi(storage, "sensor", "MCg3-WorkflowRoutine-DSL-File", file.toString()), health);
             routine.run();
-            assertEquals("1.0.0", routine.getWorkflowRoutineVersion().toString());
+            assertEquals("1.2.0", routine.getWorkflowRoutineVersion().toString());
             assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
             var result = storage.get(new RoutineTestApi.Key("GLOBAL", "STATUS", "status"));
             assertEquals("2", ((DataItem) result.getDataValue()).getMetricValue());
@@ -64,6 +64,53 @@ public class StatusEvaluationWorkflowRoutineTest {
         assertThrows(RuntimeException.class, routine::run);
         assertEquals(HealthFlagState.FATAL, health.getHealthFlagState());
         assertTrue(storage.isEmpty());
+    }
+
+    @Test
+    public void evaluatesRangeOnlyWithFreshRunningState() {
+        Map<RoutineTestApi.Key, StorageItem> storage = new HashMap<>();
+        var health = HealthFlagProxy.newBuilder().build();
+        var routine = new StatusEvaluationWorkflowRoutineFactory().create(new RoutineTestApi(storage, "well", """
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=frequency") RETURN FREQUENCY;
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=flow") RETURN FLOW;
+                PROCESS FUNCTION EvaluateOperatingState("DataId=FREQUENCY", "MaxAgeSeconds=30") RETURN RUNNING;
+                PROCESS FUNCTION EvaluateWorkingRange("DataId=FLOW", "DataId=RUNNING", "Min=0", "MinOperator=>", "Max=100", "MaxAgeSeconds=30") RETURN RANGE;
+                PUT DATA RANGE TO STORAGE STATUS MODIFIER global BY DATA ID range;
+                """), health);
+        assertRange(routine, storage, "-2", "no_data");
+        putMeasurement(storage, "frequency", "0", Instant.now());
+        assertRange(routine, storage, "-1", "skipped");
+        putMeasurement(storage, "frequency", "45", Instant.now());
+        assertRange(routine, storage, "-2", "no_data");
+        putMeasurement(storage, "flow", "0", Instant.now());
+        assertRange(routine, storage, "1", "below_min");
+        putMeasurement(storage, "flow", "100", Instant.now());
+        assertRange(routine, storage, "0", "normal");
+        putMeasurement(storage, "flow", "101", Instant.now());
+        assertRange(routine, storage, "1", "above_max");
+        putMeasurement(storage, "flow", "101", Instant.EPOCH);
+        assertRange(routine, storage, "-2", "no_data");
+        putMeasurement(storage, "frequency", "45", Instant.EPOCH);
+        putMeasurement(storage, "flow", "100", Instant.now());
+        assertRange(routine, storage, "-2", "no_data");
+        assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
+    }
+
+    private static void assertRange(StatusEvaluationWorkflowRoutine routine,
+                                    Map<RoutineTestApi.Key, StorageItem> storage, String code, String state) {
+        routine.run();
+        var value = (DataItem) storage.get(new RoutineTestApi.Key("GLOBAL", "STATUS", "range")).getDataValue();
+        assertEquals(code, value.getMetricValue());
+        assertTrue(value.getMetricLabels().stream().anyMatch(label ->
+                label.getKey().equals("check_state") && label.getValue().equals(state)));
+    }
+
+    private static void putMeasurement(Map<RoutineTestApi.Key, StorageItem> storage,
+                                       String id, String value, Instant createdAt) {
+        var data = DataItem.newBuilder().setMetricName(id).setMetricValue(value)
+                .setMetricCreationTime(createdAt).setMetricLabels(List.of()).build();
+        storage.put(new RoutineTestApi.Key("GLOBAL", "MQTT", id), StorageItem.newBuilder()
+                .setScope(StorageItem.ScopeType.GLOBAL).setStorageId("MQTT").setDataId(id).setDataValue(data).build());
     }
 
     private static void assertFailure(Map<RoutineTestApi.Key, StorageItem> storage, String script) {

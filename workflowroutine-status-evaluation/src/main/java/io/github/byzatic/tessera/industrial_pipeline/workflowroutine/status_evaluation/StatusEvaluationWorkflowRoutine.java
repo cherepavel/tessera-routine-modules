@@ -19,7 +19,7 @@ public final class StatusEvaluationWorkflowRoutine extends AbstractWorkflowRouti
 
     public StatusEvaluationWorkflowRoutine(MCg3WorkflowRoutineApiInterface api, HealthFlagProxy health)
             throws MCg3ApiOperationIncompleteException {
-        super(StatusEvaluationWorkflowRoutine.class, api, health, Version.of(1, 2, 0), Version.of(1, 0, 0),
+        super(StatusEvaluationWorkflowRoutine.class, api, health, Version.of(1, 3, 2), Version.of(1, 0, 0),
                 "Evaluates numeric metrics and operating states.", "Tessera", "Apache License 2.0", 3L);
         health.setHealthFlagState(HealthFlagState.RUNNING);
         try {

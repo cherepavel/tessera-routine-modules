@@ -44,7 +44,13 @@ public final class StatusEvaluationRoutineEditorDescriptorProvider implements Ro
                                 "Select the measurement first and the operating state second. "
                                         + "Returns -2 for no data, -1 when off, 0 in range, or 1 outside the range.",
                                 WIDGETS, "DataId", "MetricName", "Min", "MinOperator", "Max",
-                                "MaxAgeSeconds", "PromLabel_*")))
+                                "MaxAgeSeconds", "PromLabel_*"),
+                        function("EvaluateWorkingRangeSeverity", "Evaluate working range severity",
+                                "Select the measurement first and the operating state second. Returns 2 for no data or "
+                                        + "an out-of-range value, 1 within the warning margin, and 0 otherwise. "
+                                        + "Omit Min for an upper-bound-only check. WarningMarginPercent requires both bounds.",
+                                WIDGETS, "DataId", "MetricName", "Min", "MinOperator", "Max",
+                                "MaxAgeSeconds", "WarningMarginPercent", "PromLabel_*")))
                 .build();
     }
 

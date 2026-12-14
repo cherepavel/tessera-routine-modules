@@ -34,7 +34,7 @@ public class StatusEvaluationWorkflowRoutineTest {
             var routine = new StatusEvaluationWorkflowRoutineFactory().create(
                     new RoutineTestApi(storage, "sensor", "MCg3-WorkflowRoutine-DSL-File", file.toString()), health);
             routine.run();
-            assertEquals("1.2.0", routine.getWorkflowRoutineVersion().toString());
+            assertEquals("1.3.2", routine.getWorkflowRoutineVersion().toString());
             assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
             var result = storage.get(new RoutineTestApi.Key("GLOBAL", "STATUS", "status"));
             assertEquals("2", ((DataItem) result.getDataValue()).getMetricValue());
@@ -96,6 +96,65 @@ public class StatusEvaluationWorkflowRoutineTest {
         assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
     }
 
+    @Test
+    public void returnsSeverityForNearLimitOutOfRangeAndMissingTelemetry() {
+        Map<RoutineTestApi.Key, StorageItem> storage = new HashMap<>();
+        var health = HealthFlagProxy.newBuilder().build();
+        var routine = new StatusEvaluationWorkflowRoutineFactory().create(new RoutineTestApi(storage, "well", """
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=frequency") RETURN FREQUENCY;
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=flow") RETURN FLOW;
+                PROCESS FUNCTION EvaluateOperatingState("DataId=FREQUENCY", "MaxAgeSeconds=30") RETURN RUNNING;
+                PROCESS FUNCTION EvaluateWorkingRangeSeverity("DataId=FLOW", "DataId=RUNNING", "Min=40", "Max=100", "MaxAgeSeconds=30", "WarningMarginPercent=10") RETURN RANGE;
+                PUT DATA RANGE TO STORAGE STATUS MODIFIER global BY DATA ID range;
+                """), health);
+        assertRange(routine, storage, "2", "no_data");
+        assertRangeReason(storage, "No fresh operating state [DataId=RUNNING] for FLOW");
+        putMeasurement(storage, "frequency", "0", Instant.now());
+        putMeasurement(storage, "flow", "120", Instant.now());
+        assertRange(routine, storage, "0", "skipped");
+        putMeasurement(storage, "frequency", "45", Instant.now());
+        assertRange(routine, storage, "2", "above_max");
+        putMeasurement(storage, "flow", "39", Instant.now());
+        assertRange(routine, storage, "2", "below_min");
+        putMeasurement(storage, "flow", "46", Instant.now());
+        assertRange(routine, storage, "1", "near_min");
+        assertRangeReason(storage, "flow [DataId=FLOW]=46 matches WARNING condition <= 46");
+        putMeasurement(storage, "flow", "46.01", Instant.now());
+        assertRange(routine, storage, "0", "normal");
+        putMeasurement(storage, "flow", "94", Instant.now());
+        assertRange(routine, storage, "1", "near_max");
+        assertRangeReason(storage, "flow [DataId=FLOW]=94 matches WARNING condition >= 94");
+        putMeasurement(storage, "flow", "70", Instant.EPOCH);
+        assertRange(routine, storage, "2", "no_data");
+        assertRangeReason(storage, "No fresh numeric measurement [DataId=FLOW]");
+        assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
+    }
+
+    @Test
+    public void checksOnlyTheUpperLimitWhenMinimumIsOmitted() {
+        Map<RoutineTestApi.Key, StorageItem> storage = new HashMap<>();
+        var health = HealthFlagProxy.newBuilder().build();
+        var routine = new StatusEvaluationWorkflowRoutineFactory().create(new RoutineTestApi(storage, "well", """
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=frequency") RETURN FREQUENCY;
+                PROCESS FUNCTION ReadMeasurement("SourceStorage=MQTT", "SourceDataId=pressure") RETURN PRESSURE;
+                PROCESS FUNCTION EvaluateOperatingState("DataId=FREQUENCY", "MaxAgeSeconds=30") RETURN RUNNING;
+                PROCESS FUNCTION EvaluateWorkingRangeSeverity("DataId=PRESSURE", "DataId=RUNNING", "Max=6", "MaxAgeSeconds=30") RETURN RANGE;
+                PUT DATA RANGE TO STORAGE STATUS MODIFIER global BY DATA ID range;
+                """), health);
+        putMeasurement(storage, "frequency", "50", Instant.now());
+        assertRange(routine, storage, "2", "no_data");
+        putMeasurement(storage, "pressure", "0", Instant.now());
+        assertRange(routine, storage, "0", "normal");
+        putMeasurement(storage, "pressure", "6", Instant.now());
+        assertRange(routine, storage, "0", "normal");
+        putMeasurement(storage, "pressure", "6.1", Instant.now());
+        assertRange(routine, storage, "2", "above_max");
+        assertRangeReason(storage, "pressure [DataId=PRESSURE]=6.1 matches ALARM condition > 6");
+        putMeasurement(storage, "frequency", "0", Instant.now());
+        assertRange(routine, storage, "0", "skipped");
+        assertEquals(HealthFlagState.COMPLETE, health.getHealthFlagState());
+    }
+
     private static void assertRange(StatusEvaluationWorkflowRoutine routine,
                                     Map<RoutineTestApi.Key, StorageItem> storage, String code, String state) {
         routine.run();
@@ -103,6 +162,12 @@ public class StatusEvaluationWorkflowRoutineTest {
         assertEquals(code, value.getMetricValue());
         assertTrue(value.getMetricLabels().stream().anyMatch(label ->
                 label.getKey().equals("check_state") && label.getValue().equals(state)));
+    }
+
+    private static void assertRangeReason(Map<RoutineTestApi.Key, StorageItem> storage, String reason) {
+        var value = (DataItem) storage.get(new RoutineTestApi.Key("GLOBAL", "STATUS", "range")).getDataValue();
+        assertTrue(value.getMetricLabels().stream().anyMatch(label ->
+                label.getKey().equals("reason") && label.getValue().equals("root.well => " + reason)));
     }
 
     private static void putMeasurement(Map<RoutineTestApi.Key, StorageItem> storage,

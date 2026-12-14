@@ -22,10 +22,11 @@ public final class MqttMeasurementIngestServiceEditorDescriptorProvider implemen
                         parameter("brokerUri", "MQTT broker URI", "Broker address (tcp:// or ssl://).", "").build(),
                         parameter("topic", "MQTT topic", "Exact topic name.", "DATA_PREPARED_TOPIC").build(),
                         parameter("username", "MQTT username", "Optional user name for broker authentication.", "").build(),
+                        parameter("password", "Пароль MQTT", "Password for broker authentication.", "").build(),
                         parameter("passwordEnv", "MQTT password variable",
-                                "Name of the environment variable holding the MQTT password.", "").build(),
+                                "Legacy environment variable used when no password is supplied.", "").build(),
                         parameter("decoder", "Measurement decoder", "Decoder ID with the wire format version.",
-                                TomilinoMqttFormatV1Decoder.ID)
+                                JsonFieldMeasurementDecoder.ID)
                                 .type(ServiceParameterType.SELECT)
                                 .selectOptions(MqttMeasurementIngestServiceFactory.decoderIds())
                                 .build(),
@@ -33,7 +34,10 @@ public final class MqttMeasurementIngestServiceEditorDescriptorProvider implemen
                                 .storageRole(ServiceStorageRole.OUTPUT)
                                 .build(),
                         parameter("parameters", "Selected measurements",
-                                "JSON array of source IDs, e.g. [\"smh4.level1\"]. Leave empty or use [] to collect all.",
+                                "Source IDs used by the legacy Tomilino decoder.",
+                                "").build(),
+                        parameter("mappings", "Measurement mappings",
+                                "JSON object mapping JSON Pointers to dataIds for json-fields@1.",
                                 "").build()
                 ))
                 .build();

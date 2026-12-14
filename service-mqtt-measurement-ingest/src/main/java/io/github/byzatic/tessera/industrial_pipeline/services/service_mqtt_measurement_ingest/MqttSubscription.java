@@ -118,7 +118,9 @@ final class MqttSubscription {
         if (settings.username() != null) {
             options.setUserName(settings.username());
         }
-        if (settings.passwordEnv() != null) {
+        if (settings.password().length > 0) {
+            options.setPassword(settings.password());
+        } else if (settings.passwordEnv() != null) {
             String password = System.getenv(settings.passwordEnv());
             if (password == null || password.isEmpty()) {
                 throw new IllegalArgumentException("MQTT password environment variable is unset or empty: "

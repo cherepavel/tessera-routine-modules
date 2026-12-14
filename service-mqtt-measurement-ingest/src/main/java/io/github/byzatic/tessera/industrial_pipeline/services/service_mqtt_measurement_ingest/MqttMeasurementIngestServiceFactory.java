@@ -14,7 +14,8 @@ import java.util.Map;
 @AutoService(ServiceFactoryInterface.class)
 public final class MqttMeasurementIngestServiceFactory implements ServiceFactoryInterface {
     private static final Map<String, MeasurementDecoder> DECODERS =
-            Map.of(TomilinoMqttFormatV1Decoder.ID, new TomilinoMqttFormatV1Decoder());
+            Map.of(TomilinoMqttFormatV1Decoder.ID, new TomilinoMqttFormatV1Decoder(),
+                    JsonFieldMeasurementDecoder.ID, new JsonFieldMeasurementDecoder());
 
     @Override
     public MqttMeasurementIngestService create(MCg3ServiceApiInterface api, HealthFlagProxy health) {

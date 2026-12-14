@@ -12,6 +12,7 @@ record MqttIngestSettings(
         String brokerUri,
         String topic,
         String username,
+        char[] password,
         String passwordEnv,
         String decoder,
         String storageId,
@@ -32,18 +33,24 @@ record MqttIngestSettings(
             throw new IllegalArgumentException("MQTT topic must not contain a null character");
         }
         String username = optional(parameters, "username");
+        String password = parameters.getOrDefault("password", "");
         String passwordEnv = optional(parameters, "passwordEnv");
-        if (passwordEnv != null && username == null) {
-            throw new IllegalArgumentException("MQTT username is required when passwordEnv is set");
+        if (username == null && (passwordEnv != null || password != null && !password.isEmpty())) {
+            throw new IllegalArgumentException("MQTT username is required when a password is configured");
         }
+        String decoder = required(parameters, "decoder");
+        MeasurementSelection selection = JsonFieldMeasurementDecoder.ID.equals(decoder)
+                ? MeasurementSelection.parseMappings(required(parameters, "mappings"))
+                : MeasurementSelection.parse(parameters.get("parameters"));
         return new MqttIngestSettings(
                 brokerUri(required(parameters, "brokerUri")),
                 topic,
                 username,
+                password == null ? new char[0] : password.toCharArray(),
                 passwordEnv,
-                required(parameters, "decoder"),
+                decoder,
                 required(parameters, "storageId"),
-                MeasurementSelection.parse(parameters.get("parameters"))
+                selection
         );
     }
 

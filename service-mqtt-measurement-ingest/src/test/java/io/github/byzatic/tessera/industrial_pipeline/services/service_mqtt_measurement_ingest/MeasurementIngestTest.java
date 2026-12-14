@@ -27,6 +27,28 @@ public class MeasurementIngestTest {
             "[\"smh4.level1\",\"smh4.pressure\"]"));
 
     @Test
+    public void mapsNumericJsonPointersToStableDataIdsAndPreservesPreviousValues() {
+        var selection = MeasurementSelection.parseMappings("""
+                {"/site/pressure~1bar": "pressure", "/site/depth/current": "depth"}
+                """);
+        var ingest = new MeasurementIngest(settings(selection), new JsonFieldMeasurementDecoder(), storage());
+        ingest.accept(bytes("""
+                {"site":{"pressure/bar":1.25,"depth":{"current":3},"other":100}}
+                """), FIRST);
+        ingest.accept(bytes("""
+                {"site":{"pressure/bar":"2.2","depth":{"current":4}}}
+                """), SECOND);
+        ingest.accept(bytes("""
+                {"site":{"pressure/bar":7,"pressure/bar":8}}
+                """), SECOND);
+
+        assertEquals(Map.of(
+                StorageLocation.global("MEASUREMENTS", "pressure"), new MetricSample("pressure", "1.25", FIRST, List.of()),
+                StorageLocation.global("MEASUREMENTS", "depth"), new MetricSample("depth", "4", SECOND, List.of())
+        ), measurements);
+    }
+
+    @Test
     public void collectsNewNumericFieldsWithoutAnySelectionConfigured() {
         var ingest = new MeasurementIngest(settings(MeasurementSelection.parse(null)),
                 new TomilinoMqttFormatV1Decoder(), storage());
@@ -122,7 +144,7 @@ public class MeasurementIngestTest {
     }
 
     private static MqttIngestSettings settings(MeasurementSelection selection) {
-        return new MqttIngestSettings("tcp://localhost:1883", "DATA_PREPARED_TOPIC", null, null,
+        return new MqttIngestSettings("tcp://localhost:1883", "DATA_PREPARED_TOPIC", null, new char[0], null,
                 TomilinoMqttFormatV1Decoder.ID, "MEASUREMENTS", selection);
     }
 }

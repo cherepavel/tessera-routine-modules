@@ -72,12 +72,13 @@ public class MqttMeasurementIngestServiceIT {
             assertEquals("1.0.0", metadata.getVersion());
             var descriptor = metadata.getDescriptor();
             var parameters = descriptor.getParameters();
-            assertEquals(List.of("brokerUri", "topic", "username", "passwordEnv", "decoder", "storageId",
-                            "parameters"),
+            assertEquals(List.of("brokerUri", "topic", "username", "password", "passwordEnv", "decoder", "storageId",
+                            "parameters", "mappings"),
                     parameters.stream().map(parameter -> parameter.getParameterId()).toList());
-            assertEquals(List.of("tomilino-mqtt-format@1"), parameters.get(4).getSelectOptions());
-            assertEquals(ServiceStorageRole.OUTPUT, parameters.get(5).getStorageRole());
-            assertEquals("", parameters.get(6).getDefaultValue());
+            assertEquals(List.of("json-fields@1", "tomilino-mqtt-format@1"), parameters.get(5).getSelectOptions());
+            assertEquals("json-fields@1", parameters.get(5).getDefaultValue());
+            assertEquals(ServiceStorageRole.OUTPUT, parameters.get(6).getStorageRole());
+            assertEquals("", parameters.get(7).getDefaultValue());
         }
     }
 
@@ -105,7 +106,7 @@ public class MqttMeasurementIngestServiceIT {
         TestStorage storage = new TestStorage();
         var health = HealthFlagProxy.newBuilder().build();
         var service = new MqttMeasurementIngestServiceFactory().create(
-                serviceApi(uri, TomilinoMqttFormatV1Decoder.ID, storage), health);
+                serviceApi(uri, JsonFieldMeasurementDecoder.ID, storage), health);
         var executor = Executors.newSingleThreadExecutor();
         var worker = executor.submit(service::run);
         Process broker = null;
@@ -177,7 +178,8 @@ public class MqttMeasurementIngestServiceIT {
 
             @Override
             public List<ServiceConfigurationParameter> getServiceConfigurationParameters() {
-                return Map.of("brokerUri", brokerUri, "topic", TOPIC, "decoder", decoder, "storageId", STORAGE)
+                return Map.of("brokerUri", brokerUri, "topic", TOPIC, "decoder", decoder, "storageId", STORAGE,
+                                "mappings", "{\"/smh4/level1\":\"smh4_level1\",\"/smh4/marker\":\"smh4_marker\"}")
                         .entrySet().stream()
                         .map(entry -> ServiceConfigurationParameter.newBuilder()
                                 .parameterKey(entry.getKey()).parameterValue(entry.getValue()).build())
